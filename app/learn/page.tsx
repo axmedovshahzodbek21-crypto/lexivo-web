@@ -1415,7 +1415,7 @@ function LearnInner() {
               {!current.language && (
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(buildExplainPrompt(current.word, current.definition, getUILanguage()))
+                    navigator.clipboard.writeText(buildExplainPrompt(current, getUILanguage()))
                       .then(() => {
                         setExplainCopied(true);
                         setTimeout(() => setExplainCopied(false), 2500);

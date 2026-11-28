@@ -1,74 +1,58 @@
 // "Explain with AI" — the prompt a student copies from a Learn card and pastes
-// into any AI chat to get a spoken-style explanation: action → feeling → what
-// the person does next. Uzbek-UI users get the Uzbek version, everyone else the
-// English one. Same text as the app's lib/explain_prompt.dart — keep in sync.
+// into any AI chat when the card itself (translation, definitions, examples)
+// still hasn't made the word click. The prompt lists everything the student
+// already saw so the AI diagnoses the gap instead of repeating it, then quizzes
+// them. Uzbek-UI users get answers in Uzbek, everyone else in simple English.
+// Same text as the app's lib/explain_prompt.dart — keep in sync.
 
-const EN_PROMPT = `Explain the English phrase/word: "{WORD}"{MEANING}
+export interface ExplainWord {
+  word: string;
+  translation?: string;
+  definition?: string;
+  definitionUz?: string;
+  example1?: string; example1Translation?: string;
+  example2?: string; example2Translation?: string;
+  example3?: string; example3Translation?: string;
+  extraExamples?: string[];
+  extraExampleTranslations?: string[];
+}
 
-Write in a natural, conversational style (like you're talking to a student). Use simple B1-level English, so the explanation is easier than the phrase itself.
+const UZ_LANG = 'Answer in simple, natural Uzbek, the way a good teacher talks to a student. Keep English words and example sentences in English.';
+const EN_LANG = 'Answer in simple B1-level English, so the explanation is easier than the word itself.';
 
-Start with a simple definition.
+function seenBlock(w: ExplainWord): string {
+  const lines: string[] = [];
+  if (w.translation?.trim()) lines.push(`Translation: ${w.translation.trim()}`);
+  if (w.definition?.trim()) lines.push(`Definition: ${w.definition.trim()}`);
+  if (w.definitionUz?.trim()) lines.push(`Explanation in my language: ${w.definitionUz.trim()}`);
+  const pairs: [string | undefined, string | undefined][] = [
+    [w.example1, w.example1Translation],
+    [w.example2, w.example2Translation],
+    [w.example3, w.example3Translation],
+    ...(w.extraExamples ?? []).map((s, i): [string, string | undefined] => [s, w.extraExampleTranslations?.[i]]),
+  ];
+  const examples = pairs
+    .filter(([s]) => s?.trim())
+    .map(([s, t], i) => `${i + 1}. ${s!.trim()}${t?.trim() ? ` — ${t.trim()}` : ''}`);
+  if (examples.length) lines.push(`Examples:\n${examples.join('\n')}`);
+  return lines.join('\n');
+}
 
-Then explain the real feeling or effect it creates.
+export function buildExplainPrompt(w: ExplainWord, lang: string): string {
+  return `I'm learning the English word/phrase "${w.word}". In my learning app I have already seen this:
 
-After that, give several concrete, everyday situations. Use phrases like "Just imagine…", "Take this example…", "Picture this…". In every situation:
-- clearly show the action
-- show how the person feels
-- show what they usually do next or how it changes their behavior
+${seenBlock(w)}
 
-Make the examples feel real and personal (phone, work, friends, travel, online, relationships, etc.).
+…and I still don't really get it. Please don't repeat the definition or give me more random examples. Help me find what I'm missing.
 
-At the end, add 2–3 more short real-life examples that reinforce the meaning.
+${lang === 'uz' ? UZ_LANG : EN_LANG}
 
-Do not use numbered lists or formal structure. Write in flowing paragraphs so it feels like a spoken explanation.
+1. The core idea: the one picture behind this word, in one or two sentences. What do all my examples have in common?
+2. The translation: where the translation fits and where it can mislead me.
+3. Similar words: how it differs from 1–2 English words I could confuse it with.
+4. Its feel: positive or negative, formal or casual, who says it and where.
+5. Its pattern: what usually comes before and after it.
+6. My examples: pick 2–3 of the examples above and show what the word is doing in each one.
 
-———
-
-Here's an example of the exact style I want (for the phrase "come to grips with"):
-
-To come to grips with something means to face and start dealing with a difficult problem, reality, or emotion. It's about moving from denial or avoidance to acceptance and action. You stop running away from the issue and begin handling it, even if it's uncomfortable or painful.
-
-You were upset with your friend, but it's been a while and you're not feeling the way you felt before. Your friend lied to you and you broke up with them, and after a while you recognize that it was actually okay to do so — which means you have come to grips with your friend's lie.
-
-Or you are afraid of speaking publicly, then you watch people talk in public just the way they talk to you and you think "it's not a big deal" — that means you have come to grips with public speaking.
-
-You came to grips with the fact that your job wasn't fulfilling. You started applying for new positions and eventually changed careers. She finally came to grips with living alone after her roommate moved out, and started cooking proper dinners for herself instead of ordering takeout.`;
-
-const UZ_PROMPT = `Explain the English phrase/word: "{WORD}"{MEANING}
-
-Write the entire explanation in natural, conversational Uzbek (as if you're talking to a student).
-
-Start with a simple definition in Uzbek.
-
-Then explain the real feeling or effect it creates.
-
-After that, give several concrete, everyday situations. Use natural Uzbek phrases like "Tasavvur qiling…", "Masalan…", "Ko'z oldingizga keltiring…". In every situation:
-- clearly show the action
-- show how the person feels
-- show what they usually do next or how it changes their behavior
-- end it with one short, simple English sentence (B1 level) that uses the phrase the way a native speaker would, starting with "Inglizcha:"
-
-Make the examples feel real and personal (phone, work, friends, travel, online, relationships, etc.).
-
-At the end, add 2–3 more short real-life examples that reinforce the meaning.
-
-Do not use numbered lists or formal structure. Write in flowing paragraphs so it feels like a spoken explanation.
-
-———
-
-Here's an example of the exact style I want (for the phrase "come to grips with"):
-
-"Come to grips with" degani qiyin muammo, haqiqat yoki his-tuyg‘uni yuzma-yuz ko‘rib, uni qabul qilib, yechishni boshlash demakdir. Bu inkor qilish yoki qochishdan voz kechib, qabul qilish va harakatga o‘tishni anglatadi. Siz muammodan qochishni to‘xtatib, hatto noqulay yoki og‘riqli bo‘lsa ham, uni hal qilishni boshlaysiz.
-
-Tasavvur qiling, siz do‘stingizga xafa bo‘lgandingiz, lekin biroz vaqt o‘tdi va endi avvalgidek his qilmayapsiz. Do‘stingiz yolg‘on gapirgan edi, siz undan ayrildingiz, keyin esa "aslida shunday qilish to‘g‘ri ekan" deb tushundingiz — bu siz do‘stingizning yolg‘onini "come to grips with" qilganingizni bildiradi. Inglizcha: "I've finally come to grips with my friend's lie."
-
-Yoki siz omma oldida gapirishdan qo‘rqasiz, keyin odamlarning oddiy suhbatlashgandek gapirayotganini ko‘rasiz va "aslida unchalik katta narsa emas ekan" deb o‘ylaysiz — bu siz omma oldida gapirish qo‘rquvingizni "come to grips with" qilganingizni anglatadi. Inglizcha: "I've come to grips with my fear of public speaking."
-
-Siz ishingiz sizni qoniqtirmasligini "come to grips with" qildingiz. Yangi ishlarga ariza topshirishni boshladingiz va oxir-oqibat kasbingizni o‘zgartirdingiz. Inglizcha: "I came to grips with the fact that my job wasn't fulfilling."`;
-
-export function buildExplainPrompt(word: string, definition: string | undefined, lang: string): string {
-  const meaning = definition?.trim() ? `\nIn this meaning: ${definition.trim()}` : '';
-  return (lang === 'uz' ? UZ_PROMPT : EN_PROMPT)
-    .replace('{WORD}', word)
-    .replace('{MEANING}', meaning);
+Keep it short — no long stories. Then ask me 2 quick questions to check I understood, and wait for my answers. If I get one wrong, explain why.`;
 }
