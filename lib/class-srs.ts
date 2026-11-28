@@ -1,6 +1,7 @@
 import { supabase } from './supabase';
 import { localDateStr } from './storage';
 import { pickByStage } from './srs';
+import { selectInChunks } from './fetch-in-chunks';
 
 const INTERVALS = [1, 3, 7, 14, 30]; // days, same as personal SRS
 
@@ -328,6 +329,40 @@ export async function getClassWordsFull(classId: string): Promise<ClassWordRaw[]
     .order('created_at', { ascending: true });
   if (error) console.error('[getClassWordsFull]', error);
   return (data ?? []) as ClassWordRaw[];
+}
+
+export interface ReviewExample { sentence: string; translation: string }
+
+/** Example sentences per word, for the class Review sentence shown after
+ *  answering. Keyed by word; first row with examples wins on duplicates. */
+export async function getClassWordExamples(classId: string, words: string[]): Promise<Record<string, ReviewExample[]>> {
+  const out: Record<string, ReviewExample[]> = {};
+  if (!words.length) return out;
+  const { data, error } = await selectInChunks<ClassWordRaw>(words, chunk => supabase
+    .from('class_words')
+    .select('word, example1, example1_translation, example2, example2_translation, examples')
+    .eq('class_id', classId)
+    .in('word', chunk)
+    .order('created_at', { ascending: true }));
+  if (error) console.error('[getClassWordExamples]', error);
+  for (const r of data) {
+    if (out[r.word]?.length) continue;
+    let exs = (r.examples ?? []).filter(e => e?.sentence?.trim());
+    if (!exs.length) {
+      exs = [[r.example1, r.example1_translation], [r.example2, r.example2_translation]]
+        .filter(([s]) => s?.trim())
+        .map(([s, t]) => ({ sentence: s!, translation: t ?? '' }));
+    }
+    out[r.word] = exs;
+  }
+  return out;
+}
+
+/** A different sentence at each review stage: stage 0 → example 1, stage 1 →
+ *  example 2, … wrapping round when the word has fewer examples. */
+export function reviewExampleForStage(exs: ReviewExample[] | undefined, stage: number): ReviewExample | null {
+  if (!exs?.length) return null;
+  return exs[Math.max(0, stage) % exs.length];
 }
 
 // Re-exported from lib/srs.ts rather than duplicated — both surfaces use

@@ -10,6 +10,7 @@ import {
   getClassDueWords, getClassSRSAll, countDueClassWords, advanceClassSRSWord, addClassHardWord,
   recordClassReviewEvent, stageLabel, stageColor, type ClassSRSEntry,
   NEW_WORDS_PER_SESSION, NEW_WORDS_CAP_OPTIONS, getClassReviewNewCap, setClassReviewNewCap,
+  getClassWordExamples, reviewExampleForStage, type ReviewExample,
 } from '@/lib/class-srs';
 import { shuffleArray } from '@/lib/shuffleArray';
 import { PhoneStudyFrame, PhoneModeToggle, PhoneSwipeHint } from '@/components/PhoneMode';
@@ -69,6 +70,10 @@ function ClassReviewInner() {
   const [className,  setClassName]  = useState('');
   const [loading,    setLoading]    = useState(true);
   const [newCap,     setNewCap]     = useState(getClassReviewNewCap); // max never-reviewed words per session, 0 = all
+  // Example sentences per word, loaded after the queue (doesn't hold up the
+  // first card). One is shown after answering, rotating by stage.
+  const [examples,   setExamples]   = useState<Record<string, ReviewExample[]>>({});
+  const [showExTr,   setShowExTr]   = useState(false); // example's translation revealed
 
   // Guards grade() against a double-tap re-entering with the same card before
   // React commits the index advance. Mirrors Flutter's _answering flag.
@@ -122,6 +127,7 @@ function ClassReviewInner() {
       setOptionsShown(false);
       setOptionsUnlocked(false);
       setDone(due.length === 0);
+      void getClassWordExamples(id, due.map(e => e.word)).then(setExamples).catch(() => {});
     } finally {
       setLoading(false);
     }
@@ -164,6 +170,7 @@ function ClassReviewInner() {
   useEffect(() => {
     setTappedChoice(null);
     setRevealed(false);
+    setShowExTr(false);
     setGradeUnlocked(false);
     setOptionsShown(false);
     setOptionsUnlocked(false);
@@ -362,6 +369,7 @@ function ClassReviewInner() {
 
   const progress = ((index + 1) / queue.length) * 100;
   const stage = current.stage;
+  const reviewEx = reviewExampleForStage(examples[current.word], stage);
 
   // Not yet / Knew it — the student's self-grade. Shown on the fallback path
   // after Reveal, and on the MCQ path once a tile has been tapped. Disabled
@@ -455,6 +463,26 @@ function ClassReviewInner() {
                 <p className="text-xs font-semibold text-[var(--primary)] mb-1">{t.classesPage.translation}</p>
                 <p className="text-lg font-semibold text-[var(--primary)]">{current.translation}</p>
               </div>
+              {/* One example sentence, a different one each stage. Tap for its
+                  translation, like the example cards in Learn. */}
+              {reviewEx && (
+                <div
+                  className="rounded-xl border border-[var(--border)] px-3 py-2 cursor-pointer select-none"
+                  onClick={(e) => { e.stopPropagation(); setShowExTr(s => !s); }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm italic text-[var(--text)]">&ldquo;{reviewEx.sentence}&rdquo;</p>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); speak(reviewEx.sentence); }}
+                      className="w-7 h-7 shrink-0 rounded-full bg-[var(--primary-bg)] flex items-center justify-center text-xs hover:bg-[var(--primary)] hover:text-white transition-colors"
+                      aria-label={t.classesPage.listen}
+                    >🔊</button>
+                  </div>
+                  {reviewEx.translation && (showExTr
+                    ? <p className="text-xs text-[var(--primary)] mt-1 animate-fade-in">{reviewEx.translation}</p>
+                    : <p className="text-xs text-[var(--text-muted)] mt-1">{t.extra.tapToSeeTranslation}</p>)}
+                </div>
+              )}
             </div>
           ) : choices === null ? (
             <button onClick={() => reveal()} disabled={cardLocked} className="mt-4 btn-secondary w-full disabled:opacity-40">
