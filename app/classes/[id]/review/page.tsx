@@ -13,6 +13,7 @@ import {
   getClassWordExamples, reviewExampleForStage, type ReviewExample,
 } from '@/lib/class-srs';
 import { shuffleArray } from '@/lib/shuffleArray';
+import { fetchCollectionByName } from '../homework/_shared';
 import { PhoneStudyFrame, PhoneModeToggle, PhoneSwipeHint } from '@/components/PhoneMode';
 import { usePhoneMode, useSwipe } from '@/lib/phone-mode';
 
@@ -127,7 +128,7 @@ function ClassReviewInner() {
       setOptionsShown(false);
       setOptionsUnlocked(false);
       setDone(due.length === 0);
-      void getClassWordExamples(id, due.map(e => e.word)).then(setExamples).catch(() => {});
+      void getClassWordExamples(id, due.map(e => e.word), fetchCollectionByName).then(setExamples).catch(() => {});
     } finally {
       setLoading(false);
     }

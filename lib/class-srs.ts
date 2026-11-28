@@ -1,7 +1,8 @@
 import { supabase } from './supabase';
 import { localDateStr } from './storage';
 import { pickByStage } from './srs';
-import { selectInChunks } from './fetch-in-chunks';
+import { selectInChunks, fetchAllPages } from './fetch-in-chunks';
+import type { WordCollection } from './types';
 
 const INTERVALS = [1, 3, 7, 14, 30]; // days, same as personal SRS
 
@@ -334,10 +335,27 @@ export async function getClassWordsFull(classId: string): Promise<ClassWordRaw[]
 export interface ReviewExample { sentence: string; translation: string }
 
 /** Example sentences per word, for the class Review sentence shown after
- *  answering. Keyed by word; first row with examples wins on duplicates. */
-export async function getClassWordExamples(classId: string, words: string[]): Promise<Record<string, ReviewExample[]>> {
+ *  answering. A class's review words come from three places — its own
+ *  class_words, teacher-folder units, and built-in collections (Phrases,
+ *  A1…, Advanced) assigned as homework — so each is tried in turn for the
+ *  words still missing. `loadCollection` is homework/_shared's
+ *  fetchCollectionByName. Mirrors Flutter getClassWordExamples. */
+export async function getClassWordExamples(
+  classId: string,
+  words: string[],
+  loadCollection: (name: string) => Promise<WordCollection | null>,
+): Promise<Record<string, ReviewExample[]>> {
   const out: Record<string, ReviewExample[]> = {};
+  const wanted = new Set(words);
+  const add = (word: string, exs: ReviewExample[]) => {
+    if (!wanted.has(word) || out[word]?.length) return;
+    const clean = exs.filter(e => e?.sentence?.trim());
+    if (clean.length) out[word] = clean;
+  };
+  const missing = () => words.some(w => !out[w]);
   if (!words.length) return out;
+
+  // 1. The class's own words.
   const { data, error } = await selectInChunks<ClassWordRaw>(words, chunk => supabase
     .from('class_words')
     .select('word, example1, example1_translation, example2, example2_translation, examples')
@@ -346,14 +364,33 @@ export async function getClassWordExamples(classId: string, words: string[]): Pr
     .order('created_at', { ascending: true }));
   if (error) console.error('[getClassWordExamples]', error);
   for (const r of data) {
-    if (out[r.word]?.length) continue;
-    let exs = (r.examples ?? []).filter(e => e?.sentence?.trim());
-    if (!exs.length) {
-      exs = [[r.example1, r.example1_translation], [r.example2, r.example2_translation]]
-        .filter(([s]) => s?.trim())
-        .map(([s, t]) => ({ sentence: s!, translation: t ?? '' }));
+    add(r.word, r.examples?.length ? r.examples : [
+      { sentence: r.example1 ?? '', translation: r.example1_translation ?? '' },
+      { sentence: r.example2 ?? '', translation: r.example2_translation ?? '' },
+    ]);
+  }
+  if (!missing()) return out;
+
+  // 2 + 3. Whatever the class was assigned as homework.
+  const { data: hw } = await fetchAllPages<{ unit_id: string | null; collection_name: string | null }>(() => supabase
+    .from('class_homework').select('unit_id, collection_name').eq('class_id', classId).order('created_at'));
+  const unitIds = [...new Set(hw.map(h => h.unit_id).filter((u): u is string => !!u))];
+  if (unitIds.length) {
+    const { data: tw } = await selectInChunks<{ word: string; examples: ReviewExample[] | null }>(unitIds, chunk => supabase
+      .from('teacher_unit_words').select('word, examples').in('unit_id', chunk).order('created_at'));
+    for (const r of tw) add(r.word, r.examples ?? []);
+  }
+  for (const name of new Set(hw.map(h => h.collection_name).filter((n): n is string => !!n))) {
+    if (!missing()) break;
+    const col = await loadCollection(name).catch(() => null);
+    for (const day of col?.days ?? []) for (const w of day.words) {
+      add(w.word, [
+        { sentence: w.example1, translation: w.example1Translation ?? '' },
+        { sentence: w.example2, translation: w.example2Translation ?? '' },
+        { sentence: w.example3, translation: w.example3Translation ?? '' },
+        ...(w.extraExamples ?? []).map((s, i) => ({ sentence: s, translation: w.extraExampleTranslations?.[i] ?? '' })),
+      ]);
     }
-    out[r.word] = exs;
   }
   return out;
 }
